@@ -1,0 +1,43 @@
+# This folder also holds private files on the owner's machine, so the top level
+# is an allowlist: a new top-level path is ignored until it is added here.
+/*
+!/.dockerignore
+!/.env.example
+!/.github/
+!/.gitignore
+!/Dockerfile
+!/LICENSE
+!/README.md
+!/app/
+!/compose.yaml
+!/contracts/
+!/docs/
+!/requirements-dev.txt
+!/requirements.txt
+!/tests/
+
+# Never publish these, wherever they appear.
+env.local
+*.env
+.env*
+!/.env.example
+/private/
+*.key
+*.pem
+*.p12
+*.session*
+*.enc
+*-prod-env.md
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.part
+*.tgz
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.DS_Store
+media/
+receipts/

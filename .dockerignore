@@ -1,0 +1,24 @@
+# Allowlist: only what the Dockerfile copies can enter the build context.
+*
+!requirements.txt
+!app/filename.py
+!app/link_parser.py
+!app/locking.py
+!app/media_probe.py
+!app/media_processing.py
+!app/media_tools.py
+!app/mp4_layout.py
+!app/processing_profiles.py
+!app/remote_url.py
+!app/localtyde/**
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+**/env.local
+**/*.env
+**/.env*
+**/*.session*
+**/*.enc
+**/*.key
+**/*.db
+**/*.sqlite*

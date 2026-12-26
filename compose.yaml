@@ -1,0 +1,24 @@
+# One worker on any Docker host. In Coolify, use the Dockerfile build pack
+# instead: docs/coolify.md.
+#
+#   WORKER_ENV=private/worker03/worker.env docker compose -p worker03 up -d --build
+services:
+  worker:
+    build: .
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file: ${WORKER_ENV:?Set WORKER_ENV to this worker's private env file}
+    # The monitor stays on this machine. Publish it through an HTTPS proxy.
+    ports: ["127.0.0.1:${MONITOR_PORT:-8766}:8766"]
+    volumes: ["data:/data"]
+    tmpfs: ["/tmp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Longer than LOCALTYDE_DRAIN_SECONDS, so work is handed over cleanly.
+    stop_grace_period: 40s
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+volumes:
+  data:

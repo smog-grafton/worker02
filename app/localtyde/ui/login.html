@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex">
+  <title>Sign in to the worker monitor</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/monitor.css">
+  <script src="/assets/login.js" defer></script>
+</head>
+<body class="gate">
+  <main>
+    <img src="/assets/mark.svg" width="36" height="36" alt="">
+    <h1>Worker monitor</h1>
+    <form id="login">
+      <label>Username <input name="username" autocomplete="username" required autofocus></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">Sign in</button>
+      <p id="problem" role="alert"></p>
+    </form>
+  </main>
+</body>
+</html>

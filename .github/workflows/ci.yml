@@ -1,0 +1,78 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - tests/test_migration_stream.py
+          - tests/test_media_processing.py
+          - tests/test_operations.py tests/test_release.py tests/test_localtyde_worker.py tests/test_transfer_engine.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg handbrake-cli
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q ${{ matrix.suite }}
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Plant files that must never reach the image
+        run: |
+          mkdir -p private/x deploy
+          for file in env.local .env private/x/worker.env narabox.session deploy/a.session.enc app/config.py app/localtyde/leak.env app/localtyde/state.db; do
+            echo "PLANTED_SECRET=1" > "$file"
+          done
+      - run: docker build --platform linux/amd64 -t tydeworker .
+      - name: The image holds only the worker, and no credentials
+        run: |
+          docker run --rm --entrypoint sh tydeworker -c 'cd / && ! grep -rl PLANTED_SECRET /app /data /tmp && find /app -type f ! -name "*.pyc" | sort' | tee files.txt
+          ! grep -Ev '^/app/(requirements\.txt|app/[a-z0-9_]+\.py|app/localtyde/([a-z0-9_]+\.py|ui/[A-Za-z0-9.-]+))$' files.txt
+          docker history --no-trunc tydeworker | grep -Ei 'token|password|secret' && exit 1 || true
+          test "$(docker image inspect tydeworker --format '{{.Config.User}}')" = 10001:10001
+      - name: Run without a GPU, without a coordinator and without write access
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q -r requirements.txt
+          /tmp/v/bin/python -m app.localtyde.provision ci-worker --monitor-url https://monitor.example.org
+          sed -i 's|^LOCALTYDE_COORDINATOR_URL=.*|LOCALTYDE_COORDINATOR_URL=https://coordinator.invalid|; s|^LOCALTYDE_DISK_RESERVE_MB=.*|LOCALTYDE_DISK_RESERVE_MB=1024|' private/ci-worker/worker.env
+          export WORKER_ENV=private/ci-worker/worker.env
+          docker compose -p ci up -d
+          for _ in $(seq 40); do [ "$(docker inspect ci-worker-1 --format '{{.State.Health.Status}}')" = healthy ] && break; sleep 2; done
+          docker compose -p ci logs
+          test "$(docker inspect ci-worker-1 --format '{{.State.Health.Status}} {{.RestartCount}}')" = "healthy 0"
+          curl -fsS http://127.0.0.1:8766/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/status)" = 401
+          docker compose -p ci exec -T worker python -m app.localtyde.cli doctor
+          docker compose -p ci exec -T worker sh -c 'id -u; ls -ld /data/ci-worker'
+      - name: A second supervisor waits, and SIGTERM hands over cleanly
+        run: |
+          docker run -d --name next --env-file private/ci-worker/worker.env -v ci_data:/data tydeworker
+          sleep 6; docker logs next | grep "Standing by"
+          docker stop -t 40 ci-worker-1; test "$(docker inspect ci-worker-1 --format '{{.State.ExitCode}}')" = 0
+          sleep 5; docker exec next curl -fsS http://127.0.0.1:8766/health
+          ! docker logs next 2>&1 | grep -i traceback
+          docker stop -t 40 next; test "$(docker inspect next --format '{{.State.ExitCode}}')" = 0
+      - name: Encode on the CPU and migrate through the image's own tools
+        run: |
+          docker run --rm -e LOCALTYDE_WORKER_ID=ci -e LOCALTYDE_MAX_GPU_JOBS=0 -e LOCALTYDE_VIDEO_ENCODER=cpu -e LOCALTYDE_DISK_RESERVE_MB=512 \
+            -e LOCALTYDE_DASHBOARD_HOST=127.0.0.1 --entrypoint sh tydeworker -c '
+            ffmpeg -v error -f lavfi -i testsrc=s=1920x1080:r=24:d=8 -f lavfi -i sine=d=8 -c:v mpeg4 -q:v 2 -c:a aac /tmp/in.mkv &&
+            python -m app.localtyde.cli mock-run --source /tmp/in.mkv --mode 720p_compact'
+          docker run --rm -v "$PWD/tests:/app/tests:ro" --entrypoint sh tydeworker -c '
+            pip install -q --target /tmp/dev pytest==9.0.2 && PYTHONPATH=/tmp/dev python -m pytest -q -p no:cacheprovider tests/test_migration_stream.py'

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="noindex">
+  <title>Worker monitor</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/assets/inter.woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/monitor.css">
+  <script src="/assets/monitor.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <img src="/assets/mark.svg" width="28" height="28" alt="">
+      <div class="who"><strong id="name">Worker</strong><span id="identity"></span></div>
+      <p class="link" id="link" role="status"><i class="lamp"></i><span id="linkText">Connecting</span></p>
+      <button class="quiet" id="signOut" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <p class="notice" id="stale" role="alert" hidden></p>
+
+    <section class="now" aria-labelledby="headline">
+      <div>
+        <h1 id="headline">Reading worker status</h1>
+        <p id="intake"></p>
+      </div>
+      <div class="controls">
+        <button id="resume" class="primary" data-intake="resume" hidden>Resume</button>
+        <button id="pause" data-intake="pause" hidden>Pause</button>
+        <button id="drain" data-intake="drain" hidden>Drain</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="migrationTitle">
+      <div class="section-head"><h2 id="migrationTitle">Storage migration</h2><span id="migrationUse"></span></div>
+      <ol class="lanes" id="migrationLanes"></ol>
+    </section>
+    <section aria-labelledby="ordinaryTitle">
+      <div class="section-head"><h2 id="ordinaryTitle">Ordinary jobs</h2><span id="ordinaryUse"></span></div>
+      <ol class="lanes" id="ordinaryLanes"></ol>
+    </section>
+
+    <section class="machine" aria-label="Server resources">
+      <div><h3>Processor</h3><p id="cpu"></p><div class="gauge" id="cpuGauge"><b></b></div></div>
+      <div><h3>Memory</h3><p id="memory"></p><div class="gauge" id="memoryGauge"><b></b><u></u></div></div>
+      <div><h3>Disk</h3><p id="disk"></p><div class="gauge" id="diskGauge"><b></b><u></u></div></div>
+      <div><h3>Last 24 hours</h3><p id="day"></p><p class="small" id="receipts"></p></div>
+    </section>
+
+    <section id="failures" aria-labelledby="failTitle" hidden>
+      <div class="section-head"><h2 id="failTitle">Needs attention</h2><span id="failCount"></span></div>
+      <ul class="failures" id="failList"></ul>
+    </section>
+
+    <section aria-labelledby="historyTitle">
+      <div class="section-head"><h2 id="historyTitle">Job history</h2></div>
+      <form class="filters" id="filters">
+        <label>Show <select name="state">
+          <option value="all">every result</option><option value="active">active</option>
+          <option value="completed">completed</option><option value="failed">failed</option>
+          <option value="released">returned or cancelled</option></select></label>
+        <label>Type <select name="kind">
+          <option value="all">all jobs</option><option value="migration">migrations</option>
+          <option value="ordinary">ordinary</option></select></label>
+        <label class="search">Find <input name="q" type="search" autocomplete="off" placeholder="Title, job or source ID"></label>
+      </form>
+      <div class="table-box"><table>
+        <thead><tr><th>Title</th><th>Result</th><th class="num">Size</th><th class="num">Time</th><th>Updated</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table></div>
+      <p class="empty" id="historyEmpty" hidden></p>
+    </section>
+
+    <details class="capacity">
+      <summary>Change capacity</summary>
+      <form id="limits">
+        <label>Migration lanes <input type="number" name="migration_slots" min="0" max="4" required></label>
+        <label>Ordinary lanes <input type="number" name="ordinary_slots" min="0" max="6" required></label>
+        <label>Most jobs at once <input type="number" name="max_active_jobs" min="1" max="6" required></label>
+        <label>CPU encodes <input type="number" name="max_cpu_jobs" min="0" max="2" required></label>
+        <button>Save capacity</button>
+      </form>
+      <p class="small">Running work is never interrupted. TeleTyde applies its own limit for this worker too.</p>
+    </details>
+  </main>
+
+  <dialog id="job" aria-labelledby="jobTitle">
+    <div class="dialog-head"><h2 id="jobTitle"></h2><button class="quiet" id="closeJob">Close</button></div>
+    <div id="attempts"></div>
+  </dialog>
+  <p class="toast" id="toast" role="status"></p>
+</body>
+</html>
