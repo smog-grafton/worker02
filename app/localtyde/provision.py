@@ -19,7 +19,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from app.localtyde.auth import hash_password, valid_hash
+from app.localtyde.auth import valid_hash
 from app.localtyde.settings import WORKER_ID, foreign_path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,13 +90,15 @@ def provision(worker_id: str, output: Path, private: Path, *, monitor_url: str |
         values["LOCALTYDE_MONITOR_SESSION_SECRET"] = secrets.token_urlsafe(48)
         created.append("session secret")
     folder = private / worker_id
-    if rotate or rotate_password or not valid_hash(values.get("LOCALTYDE_MONITOR_PASSWORD_HASH")):
-        password = secrets.token_urlsafe(18)
-        values["LOCALTYDE_MONITOR_PASSWORD_HASH"] = hash_password(password)
+    old_hash = current.get("LOCALTYDE_MONITOR_PASSWORD_HASH")
+    if rotate or rotate_password or not (values["LOCALTYDE_MONITOR_PASSWORD"] or valid_hash(old_hash)):
+        password = values["LOCALTYDE_MONITOR_PASSWORD"] = secrets.token_urlsafe(18)
         write_private(folder / "monitor-login.txt",
                       f"Monitor: {values['LOCALTYDE_MONITOR_URL'] or '(set LOCALTYDE_MONITOR_URL)'}\n"
                       f"Username: {values['LOCALTYDE_MONITOR_USERNAME']}\nPassword: {password}\n")
         created.append("monitor password")
+    elif not values["LOCALTYDE_MONITOR_PASSWORD"]:
+        values["LOCALTYDE_MONITOR_PASSWORD_HASH"] = old_hash
     write_private(output, render(values))
     write_private(folder / "coordinator-token-hash.json",
                   json.dumps({worker_id: fingerprint(values["LOCALTYDE_WORKER_TOKEN"])}, indent=2) + "\n")

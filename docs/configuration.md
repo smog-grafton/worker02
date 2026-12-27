@@ -14,7 +14,8 @@ On a developer machine the worker also reads `env.local` in the project folder. 
 | `LOCALTYDE_WORKER_TOKEN` | required | This worker's bearer token. TeleTyde holds only its SHA-256. |
 | `LOCALTYDE_MONITOR_URL` | blank | Public HTTPS address of the monitor. Requests from other origins are refused. |
 | `LOCALTYDE_DASHBOARD_HOST`, `LOCALTYDE_DASHBOARD_PORT` | `127.0.0.1`, `8766` | Listening address. The image uses `0.0.0.0`, which requires a sign-in. |
-| `LOCALTYDE_MONITOR_USERNAME`, `LOCALTYDE_MONITOR_PASSWORD_HASH` | `operator`, blank | Monitor account. Only a scrypt hash is stored. |
+| `LOCALTYDE_MONITOR_USERNAME`, `LOCALTYDE_MONITOR_PASSWORD` | `operator`, blank | Monitor account. Change the password here and restart. |
+| `LOCALTYDE_MONITOR_PASSWORD_HASH` | blank | A scrypt hash instead of the plain password. Ignored when `LOCALTYDE_MONITOR_PASSWORD` is set. |
 | `LOCALTYDE_MONITOR_SESSION_SECRET` | blank | Signs monitor sessions. |
 | `LOCALTYDE_DATA_ROOT` | `/data` in the image | Everything the worker writes goes to `<root>/<worker ID>`. |
 | `LOCALTYDE_ENABLED` | `true` | `false` refuses to start. |

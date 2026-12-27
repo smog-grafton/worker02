@@ -9,6 +9,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from app.localtyde.auth import hash_password
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Set LOCALTYDE_ENV_FILE to another file, or to an empty value to use only the
 # process environment. A container receives its settings from the host.
@@ -193,6 +195,7 @@ class LocalTydeSettings:
         url = (os.getenv("LOCALTYDE_COORDINATOR_URL") or "https://teletyde.nara24fm.com").strip().rstrip("/")
         if not url.startswith("https://"):
             raise ConfigurationError("LOCALTYDE_COORDINATOR_URL must be an https:// origin")
+        password = (os.getenv("LOCALTYDE_MONITOR_PASSWORD") or "").strip()
         return cls(
             transfer_mode=mode,
             range_size_mb=min(128, _int("LOCALTYDE_RANGE_SIZE_MB", 32)),
@@ -247,7 +250,9 @@ class LocalTydeSettings:
             tg_api_hash=(os.getenv("TG_API_HASH") or "").strip() or None,
             tg_phone=(os.getenv("TG_PHONE") or "").strip() or None,
             monitor_username=(os.getenv("LOCALTYDE_MONITOR_USERNAME") or "operator").strip(),
-            monitor_password_hash=(os.getenv("LOCALTYDE_MONITOR_PASSWORD_HASH") or "").strip() or None,
+            # A plain password wins. Only its hash stays in memory with the settings.
+            monitor_password_hash=hash_password(password) if password
+            else (os.getenv("LOCALTYDE_MONITOR_PASSWORD_HASH") or "").strip() or None,
             monitor_session_secret=(os.getenv("LOCALTYDE_MONITOR_SESSION_SECRET") or "").strip() or None,
             monitor_url=(os.getenv("LOCALTYDE_MONITOR_URL") or "").strip().rstrip("/") or None,
         )

@@ -1,12 +1,12 @@
 # Deploy a worker with Coolify
 
-This guide uses Worker 02 at `https://worker02.nara24fm.com`. For another worker, change the ID and address. The image and steps stay the same.
+This guide uses Worker 02 at `https://worker02.naraboxtv.com`. For another worker, change the ID and address. The image and steps stay the same.
 
 You need an existing Coolify, a Linux amd64 server and a DNS name. Do not install Coolify on the worker server.
 
 ## 1. Prepare the server
 
-1. Point an `A` record for `worker02.nara24fm.com` at the server.
+1. Point an `A` record for `worker02.naraboxtv.com` at the server.
 2. In your existing Coolify, open **Servers**, add this server over SSH and validate it. Coolify installs Docker and its proxy.
 3. In the server's firewall, allow inbound 22, 80 and 443 only. Port 8766 stays closed: the proxy reaches the container over Docker's network.
 
@@ -15,7 +15,7 @@ You need an existing Coolify, a Linux amd64 server and a DNS name. Do not instal
 On your computer, in this project:
 
 ```bash
-python -m app.localtyde.provision worker02 --output env.local --monitor-url https://worker02.nara24fm.com
+python -m app.localtyde.provision worker02 --output env.local --monitor-url https://worker02.naraboxtv.com
 ```
 
 Running it again keeps the existing credentials. It leaves you with:
@@ -33,7 +33,7 @@ Add a resource on the new server from this Git repository, branch `main`, then s
 | Coolify setting | Value |
 |---|---|
 | Build pack | **Dockerfile**, base directory `/`, location `/Dockerfile` |
-| Domains | `https://worker02.nara24fm.com` |
+| Domains | `https://worker02.naraboxtv.com` |
 | Ports Exposes | `8766` |
 | Port mappings | empty |
 | Persistent Storage | **Volume Mount**, name `data`, destination `/data`, source path empty |
@@ -42,7 +42,7 @@ Add a resource on the new server from this Git repository, branch `main`, then s
 | Advanced, Container naming | **Generated name (rolling updates)** |
 | Custom Docker options | `--read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true` |
 
-Under **Environment Variables**, open **Developer view**, paste the whole of `env.local` and save. Then confirm in Normal view that these three are **Not available during build**: `LOCALTYDE_WORKER_TOKEN`, `LOCALTYDE_MONITOR_PASSWORD_HASH` and `LOCALTYDE_MONITOR_SESSION_SECRET`. The `# coolify:` lines in the file set this. An older Coolify ignores them, so turn off **Build Variable** by hand there.
+Under **Environment Variables**, open **Developer view**, paste the whole of `env.local` and save. Then confirm in Normal view that these three are **Not available during build**: `LOCALTYDE_WORKER_TOKEN`, `LOCALTYDE_MONITOR_PASSWORD` and `LOCALTYDE_MONITOR_SESSION_SECRET`. The `# coolify:` lines in the file set this. An older Coolify ignores them, so turn off **Build Variable** by hand there.
 
 Use a volume mount. If you must use a directory on the server instead, run `sudo chown 10001:10001 <directory>` first, because the worker does not run as root.
 
@@ -56,8 +56,8 @@ python -m app.localtyde.cli doctor
 
 Expect `Ready to run.` The coordinator line says `ok` once TeleTyde answers. Then:
 
-- `https://worker02.nara24fm.com/health` returns `{"status":"ok"}`.
-- `https://worker02.nara24fm.com` asks you to sign in.
+- `https://worker02.naraboxtv.com/health` returns `{"status":"ok"}`.
+- `https://worker02.naraboxtv.com` asks you to sign in.
 - The monitor shows **Not connected** until step 5. That is expected, and the container keeps running.
 
 ## 5. Authorize it in TeleTyde
@@ -84,7 +84,7 @@ Migration itself stays off until TeleTyde has `TELESCOPE_MIGRATION_ENABLED=true`
 
 **Another worker:** repeat this guide with a new ID on another server, or as a second application with its own volume. Never give two running workers the same ID or token.
 
-**Lost password:** run the helper with `--rotate-password`, paste the new hash into Coolify and restart.
+**Change the password:** edit `LOCALTYDE_MONITOR_PASSWORD` in Coolify and redeploy.
 
 ## When something is wrong
 

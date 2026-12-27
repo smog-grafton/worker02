@@ -57,8 +57,8 @@ def check_monitor_settings(settings) -> None:
         return
     if not valid_hash(settings.monitor_password_hash) or len(settings.monitor_session_secret or "") < 32:
         raise ConfigurationError(
-            "The monitor is reachable from outside this machine but has no sign-in. Set LOCALTYDE_MONITOR_PASSWORD_HASH "
-            "and LOCALTYDE_MONITOR_SESSION_SECRET with `python -m app.localtyde.provision`.")
+            "The monitor is reachable from outside this machine but has no sign-in. Set LOCALTYDE_MONITOR_PASSWORD "
+            "and a LOCALTYDE_MONITOR_SESSION_SECRET of at least 32 characters.")
 
 
 def create_dashboard_app(worker) -> FastAPI:

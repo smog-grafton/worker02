@@ -121,7 +121,7 @@ def test_provisioning_is_private_repeatable_and_silent(tmp_path, capsys):
     values = provision.dotenv_values(env)
     token, password = values["LOCALTYDE_WORKER_TOKEN"], re.search("Password: (.+)", first[login])[1]
     assert len(token) >= 43 and json.loads(first[delta]) == {"worker77": provision.fingerprint(token)}
-    assert check_password(password, values["LOCALTYDE_MONITOR_PASSWORD_HASH"]) and "$" not in first[env]
+    assert password == values["LOCALTYDE_MONITOR_PASSWORD"] and "$" not in first[env]
     assert values["LOCALTYDE_MONITOR_URL"] == SITE and "replace-me" not in first[env]
 
     provision.main(["worker77", "--private", str(private)])
@@ -131,9 +131,29 @@ def test_provisioning_is_private_repeatable_and_silent(tmp_path, capsys):
 
     provision.main(["worker77", "--private", str(private), "--rotate-password"])
     again = provision.dotenv_values(env)
-    assert again["LOCALTYDE_WORKER_TOKEN"] == token and again["LOCALTYDE_MONITOR_PASSWORD_HASH"] != values["LOCALTYDE_MONITOR_PASSWORD_HASH"]
+    assert again["LOCALTYDE_WORKER_TOKEN"] == token and again["LOCALTYDE_MONITOR_PASSWORD"] != password
     provision.main(["worker77", "--private", str(private), "--rotate"])
     assert provision.dotenv_values(env)["LOCALTYDE_WORKER_TOKEN"] != token
+
+
+def test_provisioning_keeps_a_login_the_operator_already_has(tmp_path):
+    target = tmp_path / "worker.env"
+    for line in ("LOCALTYDE_MONITOR_PASSWORD=my own words", f"LOCALTYDE_MONITOR_PASSWORD_HASH={HASH}"):
+        target.write_text(f"LOCALTYDE_WORKER_ID=worker77\n{line}\n")
+        provision.main(["worker77", "--output", str(target), "--private", str(tmp_path / "private")])
+        name, value = line.split("=", 1)
+        assert provision.dotenv_values(target)[name] == value
+        assert not (tmp_path / "private/worker77/monitor-login.txt").exists()
+
+
+def test_a_plain_password_wins_over_a_hash(monkeypatch):
+    monkeypatch.setenv("LOCALTYDE_WORKER_ID", "worker77")
+    monkeypatch.setenv("LOCALTYDE_MONITOR_PASSWORD_HASH", HASH)
+    assert LocalTydeSettings.load().monitor_password_hash == HASH
+    monkeypatch.setenv("LOCALTYDE_MONITOR_PASSWORD", " p@$$ word#1 ")
+    settings = LocalTydeSettings.load()
+    assert check_password("p@$$ word#1", settings.monitor_password_hash) and not check_password(PASSWORD, settings.monitor_password_hash)
+    assert "p@$$" not in repr(settings)
 
 
 def test_provisioning_never_overwrites_another_worker(tmp_path):
