@@ -13,7 +13,7 @@ from app.localtyde.protocol import CoordinatorError
 from app.localtyde.transfers import RetryBudgetExhausted, disk_call, retry_delay
 from app.localtyde.uploader import put_part, signed_url
 from app.media_probe import probe_media
-from app.mp4_layout import Mp4Layout, playable_video
+from app.mp4_layout import Mp4Layout, is_strict, playable_video
 from app.remote_url import RemoteUrlChangedError, RemoteUrlClient, RemoteUrlRetryableError
 
 PURPOSE = "storage_migration"
@@ -42,20 +42,20 @@ def buffer_bytes(configured_mb: int) -> int:
     return (LANES + 2) * configured_mb * MIB
 
 
-def inspect_sample(ffprobe: str | None, path: Path) -> dict:
+def inspect_sample(ffprobe: str | None, path: Path, strict: bool = True) -> dict:
     ffprobe = ffprobe or shutil.which("ffprobe")
     if not ffprobe:
         raise RuntimeError("ffprobe is required to check a migrated video")
-    return playable_video(probe_media(ffprobe, path))
+    return playable_video(probe_media(ffprobe, path), strict=strict)
 
 
-def inspect_file(ffprobe: str | None, path: Path) -> dict:
+def inspect_file(ffprobe: str | None, path: Path, strict: bool = True) -> dict:
     """The staged route applies the same checks to the downloaded original."""
-    layout = Mp4Layout(path.stat().st_size)
+    layout = Mp4Layout(path.stat().st_size, strict=strict)
     with path.open("rb") as handle:
         while chunk := handle.read(4 * MIB):
             layout.feed(chunk)
-    return {**layout.finish(), **inspect_sample(ffprobe, path)}
+    return {**layout.finish(), **inspect_sample(ffprobe, path, strict)}
 
 
 class StreamTransfer:
@@ -152,7 +152,8 @@ class StreamTransfer:
 
     async def _transfer(self, probe):
         parts: asyncio.Queue = asyncio.Queue(maxsize=1)
-        digest, layout = hashlib.sha256(), Mp4Layout(self.total, self.sample)
+        strict = is_strict(self.job.get("metadata"))
+        digest, layout = hashlib.sha256(), Mp4Layout(self.total, self.sample, strict=strict)
 
         def digest_and_walk(piece: bytes):
             digest.update(piece)
@@ -172,7 +173,7 @@ class StreamTransfer:
                         break
             if buffer or number <= self.count:
                 raise RemoteUrlChangedError("The original did not match its approved size")
-            media = {**layout.finish(), **await asyncio.to_thread(inspect_sample, self.ffprobe, self.sample)}
+            media = {**layout.finish(), **await asyncio.to_thread(inspect_sample, self.ffprobe, self.sample, strict)}
             for _ in range(LANES):
                 await parts.put(None)
             return digest.hexdigest(), media

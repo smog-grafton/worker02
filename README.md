@@ -4,7 +4,7 @@ A media worker for [TeleTyde](https://github.com/smog-grafton/nextyde). It asks 
 
 It does two kinds of work:
 
-- **Storage migration.** Copies an original MP4 from one bucket to another in a single pass, without changing a byte. The file is read, hashed, checked and uploaded at the same time, so it never lands on this server's disk.
+- **Storage migration.** Copies an original MP4 from one bucket to another in a single pass, without changing a byte. The file is read, hashed, checked and uploaded at the same time, so it never lands on this server's disk. The coordinator names a policy per job: `relaxed` copies every playable MP4 as it is, `strict` (the default) also wants a tidy layout and a known length.
 - **Ordinary jobs.** Downloads a source, then passes it through, remuxes it or encodes it on the CPU, following TeleTyde's processing contract. An NVIDIA encoder is used only where one is present and proven.
 
 ## Run one

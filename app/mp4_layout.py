@@ -3,6 +3,10 @@
 The walker sees every byte exactly once while it is being hashed and uploaded,
 so a one-pass transfer can prove the file is a complete MP4 without staging it.
 It never rewrites, remuxes or decodes the movie.
+
+Two policies exist. "relaxed" accepts every playable video and only reports what
+is unusual about it. "strict" also insists on a tidy layout and a known length.
+Both refuse anything cut off, damaged, or without a video stream.
 """
 from __future__ import annotations
 
@@ -12,10 +16,18 @@ import struct
 MIB = 1024 ** 2
 HEAD_BYTES = 8 * MIB
 MAX_INDEX_BYTES = 64 * MIB
+POLICIES = ("relaxed", "strict")
+# Older players' files may start with one of these instead of "ftyp".
+FIRST_BOXES = {"ftyp", "styp", "wide", "free", "skip", "pnot", "moov", "mdat"}
 
 
 class Mp4LayoutError(RuntimeError):
     """The bytes are not one complete MP4 file."""
+
+
+def is_strict(metadata: dict | None) -> bool:
+    """The Portal names the policy per job. Anything but "relaxed" is strict."""
+    return (metadata or {}).get("validation_policy") != "relaxed"
 
 
 class Mp4Layout:
@@ -26,8 +38,9 @@ class Mp4Layout:
     from it as if it were the full movie, for a few MiB of disk.
     """
 
-    def __init__(self, size: int, sample: str | Path | None = None):
+    def __init__(self, size: int, sample: str | Path | None = None, *, strict: bool = True):
         self.size = int(size)
+        self.strict = strict
         self.received = 0
         self.boxes: dict[str, tuple[int, int]] = {}
         self.brand: str | None = None
@@ -35,6 +48,7 @@ class Mp4Layout:
         self._header = bytearray()
         self._started = 0
         self._padding = False
+        self._trailing = 0
         self._keep = [(0, HEAD_BYTES)]
         self._sample = open(sample, "w+b") if sample else None
 
@@ -63,18 +77,23 @@ class Mp4Layout:
 
     def _open_box(self, header: bytes) -> None:
         size, kind = struct.unpack(">I4s", header[:8])
+        complete = {"moov", "mdat"} <= set(self.boxes)
         if size == 1:
             size = struct.unpack(">Q", header[8:])[0]
         elif size == 0:
-            if kind == b"\0\0\0\0" and {"moov", "mdat"} <= set(self.boxes):
+            if kind == b"\0\0\0\0" and complete:
                 # Harmless zero padding after a complete movie.
-                self._padding = True
+                self._end_here()
                 return
             size = self.size - self._started
         name = kind.decode("latin-1")
-        if not self.boxes and name != "ftyp":
+        if not self.boxes and name not in ({"ftyp"} if self.strict else FIRST_BOXES):
             raise Mp4LayoutError("The source is not an MP4 file.")
-        if size < len(header) or not name.isprintable():
+        damaged = size < len(header) or not name.isprintable()
+        if (damaged or self._started + size > self.size) and self._tolerates_after_film(name, complete):
+            self._end_here()
+            return
+        if damaged:
             raise Mp4LayoutError("The MP4 structure is damaged.")
         if self._started + size > self.size:
             raise Mp4LayoutError("The MP4 is truncated: a section extends past the end of the file.")
@@ -89,6 +108,16 @@ class Mp4Layout:
         self.boxes.setdefault(name, (self._started, size))
         self._end = self._started + size
 
+    def _tolerates_after_film(self, name: str, complete: bool) -> bool:
+        """Leftovers after a whole film are harmless, and players ignore them.
+
+        A fragmented film may continue after any box, so there a broken box means missing scenes.
+        """
+        return complete and not self.strict and "moof" not in self.boxes and name not in ("moov", "moof", "mdat")
+
+    def _end_here(self) -> None:
+        self._padding, self._trailing = True, self.size - self._started
+
     def _write(self, start: int, data: bytes) -> None:
         if not self._sample:
             return
@@ -101,7 +130,8 @@ class Mp4Layout:
     def finish(self) -> dict:
         if self.received != self.size:
             raise Mp4LayoutError(f"The source stopped at {self.received} of {self.size} bytes.")
-        if self._end > self.size or not {"ftyp", "moov", "mdat"} <= set(self.boxes):
+        needed = {"ftyp", "moov", "mdat"} if self.strict else {"moov", "mdat"}
+        if self._end > self.size or not needed <= set(self.boxes):
             raise Mp4LayoutError("The MP4 has no complete movie index and media data.")
         if self._sample:
             self._sample.truncate(self.size)
@@ -110,6 +140,7 @@ class Mp4Layout:
             "container": "mp4", "major_brand": self.brand,
             "fast_start": self.boxes["moov"][0] < self.boxes["mdat"][0],
             "index_offset": self.boxes["moov"][0], "index_bytes": self.boxes["moov"][1],
+            "fragmented": "moof" in self.boxes, "trailing_bytes": self._trailing,
         }
 
     def close(self) -> None:
@@ -118,16 +149,20 @@ class Mp4Layout:
             self._sample = None
 
 
-def playable_video(probe) -> dict:
-    """Reduce an ffprobe result to proof of a real, playable video stream."""
+def playable_video(probe, *, strict: bool = True) -> dict:
+    """Reduce an ffprobe result to proof of a real, playable video stream.
+
+    A relaxed check reports a size or length the file does not state as None.
+    """
     video = probe.video
-    if video is None or not (video.width or 0) > 0 or not (video.height or 0) > 0:
+    sized = video is not None and (video.width or 0) > 0 and (video.height or 0) > 0
+    if video is None or not video.codec or (strict and not sized):
         raise Mp4LayoutError("The file has no usable video stream.")
     duration = probe.duration_seconds or 0
-    if not 1 <= duration <= 86400:
+    if strict and not 1 <= duration <= 86400:
         raise Mp4LayoutError("The file has no sensible duration.")
     return {
-        "video_codec": video.codec, "width": video.width, "height": video.height,
-        "duration_seconds": round(duration, 3), "audio_codec": probe.audio.codec if probe.audio else None,
+        "video_codec": video.codec, "width": video.width if sized else None, "height": video.height if sized else None,
+        "duration_seconds": round(duration, 3) if duration > 0 else None, "audio_codec": probe.audio.codec if probe.audio else None,
         "audio_streams": len(probe.audio_streams),
     }

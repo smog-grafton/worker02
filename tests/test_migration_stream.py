@@ -33,13 +33,14 @@ pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is re
 
 
 @functools.cache
-def movie(mib: int = 17, video: bool = True, fast: bool = True) -> bytes:
+def movie(mib: int = 17, video: bool = True, fast: bool = True, flags: str = "", seconds: float = 3) -> bytes:
     """A real MP4, padded with a legal free box to span several parts."""
-    picture = ["-f", "lavfi", "-i", "testsrc=s=320x180:r=10:d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p"] if video else []
+    picture = ["-f", "lavfi", "-i", f"testsrc=s=320x180:r=10:d={seconds}", "-c:v", "libx264", "-pix_fmt", "yuv420p"] if video else []
+    flags = flags or ("+faststart" if fast else "")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "movie.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=3", *picture, "-c:a", "aac",
-                        *(["-movflags", "+faststart"] if fast else []), str(path)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=d={seconds}", *picture, "-c:a", "aac",
+                        *(["-movflags", flags] if flags else []), str(path)], check=True)
         data = path.read_bytes()
     pad = mib * MIB
     noise = hashlib.shake_128(b"padding").digest(pad - 8)
@@ -184,13 +185,14 @@ def test_one_pass_copy_is_byte_identical_and_never_staged(tmp_path, monkeypatch)
     assert URL not in json.dumps(view) and "mock-storage" not in json.dumps(view)
 
 
-@pytest.mark.parametrize("case", ["html", "truncated", "audio_only", "changed_size", "changed_etag", "not_mp4"])
+@pytest.mark.parametrize("case", ["html", "truncated", "cut_padding", "audio_only", "changed_size", "changed_etag", "not_mp4"])
 def test_unusable_originals_are_refused_before_completion(tmp_path, case):
     good = movie()
-    body = {"html": b"<!doctype html>" + bytes(6 * MIB), "truncated": good[:-MIB], "audio_only": movie(6, video=False),
+    body = {"html": b"<!doctype html>" + bytes(6 * MIB), "truncated": late_index(6)[:-1000], "cut_padding": good[:-MIB], "audio_only": movie(6, video=False),
             "not_mp4": b"\x1aE\xdf\xa3" + bytes(6 * MIB)}.get(case, good)
     rig = Rig(tmp_path, body)
-    job_id = rig.coordinator.enqueue_migration(URL, len(body) + (case == "changed_size"), etag='"old"' if case == "changed_etag" else None)
+    job_id = rig.coordinator.enqueue_migration(URL, len(body) + (case == "changed_size"), etag='"old"' if case == "changed_etag" else None,
+                                               policy=None if case == "cut_padding" else "relaxed")
 
     async def scenario():
         await rig.until(rig.finished)
@@ -199,6 +201,47 @@ def test_unusable_originals_are_refused_before_completion(tmp_path, case):
     assert job["status"] == "FAILED" and job["completion"] is None and job["error"]["retryable"] is False
     if case.startswith("changed") or case == "html":
         assert not rig.puts
+
+
+def late_index(mib: int) -> bytes:
+    """A film whose index really is at the far end, behind more data than the first sample holds."""
+    data = movie(6, fast=False)
+    index = data.index(b"moov") - 4
+    size = int.from_bytes(data[index:index + 4], "big")
+    padding = (mib * MIB).to_bytes(4, "big") + b"free" + hashlib.shake_128(b"gap").digest(mib * MIB - 8)
+    return data[:index] + padding + data[index:index + size]
+
+
+@pytest.mark.parametrize("route", ["streamed", "staged"])
+@pytest.mark.parametrize("case, strict_accepts", [("late_index", True), ("half_a_second", False), ("junk_at_the_end", False), ("fragmented", True)])
+def test_relaxed_policy_copies_every_playable_file(tmp_path, monkeypatch, case, strict_accepts, route):
+    body = {"late_index": lambda: late_index(12), "half_a_second": lambda: movie(6, seconds=.5),
+            "junk_at_the_end": lambda: movie(6) + b"notes left by a tool",
+            "fragmented": lambda: movie(6, flags="+frag_keyframe+empty_moov+default_base_moof")}[case]()
+    for policy, accepted in (("relaxed", True), (None, strict_accepts)):
+        rig = Rig(tmp_path / str(policy), body, transfer_mode="single")
+        if route == "staged":
+            capabilities = rig.worker._capabilities
+
+            def without_streaming(capabilities=capabilities):
+                data = capabilities()
+                data["storage_migration"]["streaming"] = False
+                return data
+            monkeypatch.setattr(rig.worker, "_capabilities", without_streaming)
+            monkeypatch.setattr("app.localtyde.acquisition.RemoteUrlClient", lambda _settings, rig=rig: rig.worker._source_client())
+        job_id = rig.enqueue(policy=policy)
+
+        async def scenario():
+            await rig.until(rig.finished)
+        rig.run(scenario)
+        job = rig.coordinator.jobs[job_id]
+        assert job["status"] == ("COMPLETED" if accepted else "FAILED"), rig.worker.state.failed_jobs()
+        if accepted:
+            assert rig.stored(job_id) == body
+            done = job["completion"]
+            assert "PROCESSING" not in rig.stages and done["encoder_used"] is None
+            assert done["processing_result"]["delivery_path"] == route
+            assert done["output_metadata"]["fast_start"] is (case != "late_index")
 
 
 def test_dropped_origin_and_expired_signatures_resume_in_the_same_pass(tmp_path, monkeypatch):

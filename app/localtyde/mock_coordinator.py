@@ -45,12 +45,13 @@ class MockCoordinator:
         return job_id
 
     def enqueue_migration(self, url: str, size: int, *, name: str = "movie.mp4", etag: str | None = None,
-                          title: str | None = None) -> str:
+                          title: str | None = None, policy: str | None = "relaxed") -> str:
         job_id = self.enqueue_job(
             source={"type": "remote_url", "url": url, "size_bytes": size, "file_name": name, "mime_type": "video/mp4",
                     "validators": {"etag": etag, "last_modified": None}},
             processing={"mode": "direct_transfer"}, max_source_bytes=size,
-            metadata={"purpose": "storage_migration", "origin_source_id": "11", **({"title": title} if title else {})})
+            metadata={"purpose": "storage_migration", "origin_source_id": "11",
+                      **({"validation_policy": policy} if policy else {}), **({"title": title} if title else {})})
         self.jobs[job_id]["migration"] = True
         return job_id
 

@@ -796,7 +796,8 @@ class LocalTydeWorker:
         checkpoint = job["checkpoint"]
         await self._set_stage(job, "INSPECTING", 0, {})
         checkpoint.pop("output_validated", None)
-        media = await asyncio.to_thread(migration.inspect_file, self.settings.ffprobe_binary, source_path)
+        media = await asyncio.to_thread(migration.inspect_file, self.settings.ffprobe_binary, source_path,
+                                        migration.is_strict(job.get("metadata")))
         checkpoint["output_metadata"].update(media)
         checkpoint.update(output_validated=True, output_mime_type=job["source"]["mime_type"],
                           output_filename=job["source"]["file_name"],
